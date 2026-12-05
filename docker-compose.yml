@@ -1,0 +1,19 @@
+services:
+  enderblender:
+    build: .
+    image: enderblender:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - enderblender-data:/data
+    environment:
+      # Parallel slicing jobs (default: half the CPUs).
+      # EB_WORKERS: "4"
+      # Require a bearer token for the API and UI. Strongly recommended if the port is
+      # reachable by anyone you would not hand your printers to.
+      # EB_AUTH_TOKEN: "change-me"
+      RUST_LOG: info
+    restart: unless-stopped
+
+volumes:
+  enderblender-data:
