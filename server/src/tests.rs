@@ -375,3 +375,48 @@ async fn reports_slicer_failures() {
     let job = wait_for_job(&app, job["id"].as_str().unwrap()).await;
     assert_eq!(job["state"], "done", "{job}");
 }
+
+#[tokio::test]
+async fn serves_precompressed_cached_assets() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+    std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
+    std::fs::write(dir.path().join("assets/kernel.wasm"), vec![0u8; 4096]).unwrap();
+    std::fs::write(dir.path().join("assets/kernel.wasm.gz"), b"gzipped").unwrap();
+    let app = crate::static_files(dir.path());
+
+    let req = Request::get("/assets/kernel.wasm")
+        .header(header::ACCEPT_ENCODING, "gzip")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CONTENT_ENCODING], "gzip");
+    assert_eq!(resp.headers()[header::CONTENT_TYPE], "application/wasm");
+    assert!(
+        resp.headers()[header::CACHE_CONTROL]
+            .to_str()
+            .unwrap()
+            .contains("immutable")
+    );
+
+    // Without gzip support the original file is sent; unknown paths fall back to the app.
+    let resp = app
+        .clone()
+        .oneshot(get("/assets/kernel.wasm"))
+        .await
+        .unwrap();
+    assert_eq!(
+        to_bytes(resp.into_body(), usize::MAX).await.unwrap().len(),
+        4096
+    );
+    let resp = app
+        .clone()
+        .oneshot(get("/some/client/route"))
+        .await
+        .unwrap();
+    assert_eq!(
+        to_bytes(resp.into_body(), usize::MAX).await.unwrap(),
+        "<html></html>"
+    );
+}

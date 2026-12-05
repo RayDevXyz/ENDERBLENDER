@@ -15,6 +15,7 @@ mod tests;
 use std::sync::Arc;
 
 use anyhow::Result;
+use axum::Router;
 use tower_http::{
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
@@ -62,8 +63,7 @@ async fn main() -> Result<()> {
     let mut app = api::router(state, config.max_upload_mb);
     if let Some(web) = &config.web_dir {
         tracing::info!("serving web client from {}", web.display());
-        app = app
-            .fallback_service(ServeDir::new(web).fallback(ServeFile::new(web.join("index.html"))));
+        app = app.fallback_service(static_files(web));
     }
     let app = app.layer(TraceLayer::new_for_http());
 
@@ -73,6 +73,30 @@ async fn main() -> Result<()> {
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())
+}
+
+/// Serves the web client. Files under `assets/` have content hashes in their names, so they
+/// are cached for good; `.gz` siblings made at build time are served to clients that accept
+/// gzip (the CAD kernel's WebAssembly drops from 23 MB to 7 MB).
+fn static_files(web: &std::path::Path) -> Router {
+    use axum::http::{HeaderValue, header::CACHE_CONTROL};
+    use tower_http::set_header::SetResponseHeaderLayer;
+
+    let assets = ServeDir::new(web.join("assets")).precompressed_gzip();
+    let index = ServeDir::new(web)
+        .precompressed_gzip()
+        .fallback(ServeFile::new(web.join("index.html")));
+    Router::new()
+        .nest_service(
+            "/assets",
+            tower::ServiceBuilder::new()
+                .layer(SetResponseHeaderLayer::overriding(
+                    CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=31536000, immutable"),
+                ))
+                .service(assets),
+        )
+        .fallback_service(index)
 }
 
 async fn shutdown() {

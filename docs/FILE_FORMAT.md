@@ -1,5 +1,11 @@
 # Project file format (draft, not yet implemented)
 
+> Part of this already exists: the plate upload (`web/src/plate/threemf.ts`) writes
+> `3D/3dmodel.model` and `Metadata/Slic3r_PE_model.config` with one object per part,
+> volume types (`ModelPart`, `NegativeVolume`, `ParameterModifier`, `SupportBlocker`,
+> `SupportEnforcer`) and per-object/per-volume settings. The `EnderBlender/` parts below
+> are not written yet.
+
 An EnderBlender project is a **3MF package** (OPC/ZIP). Any 3MF-aware slicer can still open
 it and see the meshes. EnderBlender-specific data goes in its own namespace and parts, which
 3MF consumers ignore.
